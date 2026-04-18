@@ -14,13 +14,13 @@ const DataFetcher = (() => {
   async function fetchYahoo(ticker) {
     const targetUrl = `https://query2.finance.yahoo.com/v8/finance/chart/${ticker}?range=5y&interval=1d`;
     try {
-        let res = await fetch('https://corsproxy.io/?' + encodeURIComponent(targetUrl));
+        let res = await fetch('https://corsproxy.io/?' + encodeURIComponent(targetUrl), { signal: AbortSignal.timeout(8000) });
         if(!res.ok) throw new Error('corsproxy failed');
         let data = await res.json();
         return parseYahooData(data);
     } catch(err) {
         try {
-            let res2 = await fetch(`https://api.allorigins.win/get?url=${encodeURIComponent(targetUrl)}`);
+            let res2 = await fetch(`https://api.allorigins.win/get?url=${encodeURIComponent(targetUrl)}`, { signal: AbortSignal.timeout(8000) });
             let data2 = await res2.json();
             return parseYahooData(JSON.parse(data2.contents));
         } catch(e) {
@@ -54,13 +54,13 @@ const DataFetcher = (() => {
     
     try {
         // FRED API strictly blocks CORS unless specific origins are whitelisted. We MUST use proxy.
-        let res = await fetch('https://corsproxy.io/?' + encodeURIComponent(url));
+        let res = await fetch('https://corsproxy.io/?' + encodeURIComponent(url), { signal: AbortSignal.timeout(8000) });
         if(!res.ok) throw new Error('corsproxy failed');
         let data = await res.json();
         return parseFred(data);
     } catch(e) {
         try {
-            let res2 = await fetch(`https://api.allorigins.win/get?url=${encodeURIComponent(url)}`);
+            let res2 = await fetch(`https://api.allorigins.win/get?url=${encodeURIComponent(url)}`, { signal: AbortSignal.timeout(8000) });
             let data2 = await res2.json();
             return parseFred(JSON.parse(data2.contents));
         } catch(err) {
@@ -85,7 +85,7 @@ const DataFetcher = (() => {
       const url = `https://api.worldbank.org/v2/country/USA/indicator/${indicator}?format=json&per_page=100`;
       try {
           // WorldBank API natively supports CORS! No proxy needed.
-          let res = await fetch(url);
+          let res = await fetch(url, { signal: AbortSignal.timeout(8000) });
           let data = await res.json();
           return parseWB(data);
       } catch(e) {
@@ -153,10 +153,19 @@ const DataFetcher = (() => {
         raw.countries.US.worldbank[key] = await fetchWB(wbIndicators[key]);
     });
 
-    // Wait for all HTTP requests to complete
-    await Promise.all([...assetPromises, ...fredPromises, fxPromise, ...wbPromises]);
-    
-    console.log("[Dalio3.0] Data fetch complete!");
+    // Master 15-second timeout — dashboard MUST render within this time
+    // even when CORS proxies are blocked or the network is slow.
+    const masterTimeout = new Promise(resolve => setTimeout(() => {
+        console.warn("[Dalio3.0] Master fetch timeout (15s). Rendering with partial/fallback data.");
+        resolve('timeout');
+    }, 15000));
+
+    await Promise.race([
+        Promise.all([...assetPromises, ...fredPromises, fxPromise, ...wbPromises]),
+        masterTimeout
+    ]);
+
+    console.log("[Dalio3.0] Data fetch phase complete (live or partial).");
 
     // --- Prepare Processed Metrics for the Internal Engine ---
     const usMacroRaw = raw.countries.US.macro;
@@ -168,37 +177,56 @@ const DataFetcher = (() => {
         if (!series || !series.length) return 'N/A';
         return series[series.length - 1].date.substring(0, 7); // YYYY-MM
     };
-    
+
     function calcYoY(series) {
         if (!series || series.length < 13) return null;
         let latest = series[series.length - 1].value;
-        let yearAgo = series[series.length - 13].value; 
+        let yearAgo = series[series.length - 13].value;
         if (yearAgo === 0) return 0;
         return ((latest / yearAgo) - 1) * 100;
     }
 
+    // --- Fallback Static Data (FRED public estimates circa Q1 2025) ---
+    // Applied via ?? so live data always wins when available.
+    const FALLBACK = {
+        bond10Y:          4.28,
+        nominalGDPGrowth: 27360.0,
+        realGDPGrowth:    2.8,
+        spread10Y2Y:      0.28,
+        creditSpread:     3.10,
+        unemployment:     4.1,
+        debtGDP:          120.8,
+        inflation:        3.0,
+        m2Growth:         2.5,
+    };
+
+    const liveDebtGDP    = latestValue(usMacroRaw.DEBT_GDP);
+    const liveBond10Y    = latestValue(usMacroRaw.TREASURY_10Y);
+    const usingFallback  = liveBond10Y === null;
+
     const usMacroProcessed = {
-        bond10Y: latestValue(usMacroRaw.TREASURY_10Y),
-        nominalGDPGrowth: latestValue(usMacroRaw.NOMINAL_GDP), 
-        realGDPGrowth: latestValue(usMacroRaw.GDP_GROWTH),
-        spread10Y2Y: latestValue(usMacroRaw.SPREAD_10Y2Y),
-        creditSpread: latestValue(usMacroRaw.CREDIT_SPREAD),
-        unemployment: latestValue(usMacroRaw.UNEMPLOYMENT),
-        debtGDP: latestValue(usMacroRaw.DEBT_GDP),
-        inflation: calcYoY(usMacroRaw.CPI),
-        m2Growth: calcYoY(usMacroRaw.M2)
+        bond10Y:          liveBond10Y                           ?? FALLBACK.bond10Y,
+        nominalGDPGrowth: latestValue(usMacroRaw.NOMINAL_GDP)  ?? FALLBACK.nominalGDPGrowth,
+        realGDPGrowth:    latestValue(usMacroRaw.GDP_GROWTH)   ?? FALLBACK.realGDPGrowth,
+        spread10Y2Y:      latestValue(usMacroRaw.SPREAD_10Y2Y) ?? FALLBACK.spread10Y2Y,
+        creditSpread:     latestValue(usMacroRaw.CREDIT_SPREAD)?? FALLBACK.creditSpread,
+        unemployment:     latestValue(usMacroRaw.UNEMPLOYMENT) ?? FALLBACK.unemployment,
+        debtGDP:          liveDebtGDP                          ?? FALLBACK.debtGDP,
+        inflation:        calcYoY(usMacroRaw.CPI)              ?? FALLBACK.inflation,
+        m2Growth:         calcYoY(usMacroRaw.M2)               ?? FALLBACK.m2Growth,
+        _usingFallback:   usingFallback,
     };
 
     const usMacroMeta = {
-        bond10Y: latestDate(usMacroRaw.TREASURY_10Y),
+        bond10Y:          latestDate(usMacroRaw.TREASURY_10Y),
         nominalGDPGrowth: latestDate(usMacroRaw.NOMINAL_GDP),
-        realGDPGrowth: latestDate(usMacroRaw.GDP_GROWTH),
-        spread10Y2Y: latestDate(usMacroRaw.SPREAD_10Y2Y),
-        creditSpread: latestDate(usMacroRaw.CREDIT_SPREAD),
-        unemployment: latestDate(usMacroRaw.UNEMPLOYMENT),
-        debtGDP: latestDate(usMacroRaw.DEBT_GDP),
-        inflation: latestDate(usMacroRaw.CPI), 
-        m2Growth: latestDate(usMacroRaw.M2)
+        realGDPGrowth:    latestDate(usMacroRaw.GDP_GROWTH),
+        spread10Y2Y:      latestDate(usMacroRaw.SPREAD_10Y2Y),
+        creditSpread:     latestDate(usMacroRaw.CREDIT_SPREAD),
+        unemployment:     latestDate(usMacroRaw.UNEMPLOYMENT),
+        debtGDP:          latestDate(usMacroRaw.DEBT_GDP),
+        inflation:        latestDate(usMacroRaw.CPI),
+        m2Growth:         latestDate(usMacroRaw.M2),
     };
 
     return {

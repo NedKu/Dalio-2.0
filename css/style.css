@@ -960,6 +960,60 @@ a:hover {
   background: rgba(15, 23, 42, 0.9);
 }
 
+/* ── Realtime Override Indicators for Simulator ── */
+.sim-group.rt-override .simulator-input {
+  border-color: rgba(239, 68, 68, 0.5);
+  background: rgba(239, 68, 68, 0.06);
+  color: #fca5a5;
+  cursor: default;
+  animation: realtimeTextPulse 2.5s infinite;
+}
+
+.sim-group.rt-override label .fred-link {
+  opacity: 0.4;
+}
+
+.rt-source-badge {
+  font-size: 0.65rem;
+  color: #fca5a5;
+  font-family: var(--font-mono);
+  padding: 3px 8px;
+  margin-top: 3px;
+  border-left: 2px solid #ef4444;
+  background: rgba(239, 68, 68, 0.06);
+  border-radius: 0 4px 4px 0;
+  animation: fadeIn 0.3s ease;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rt-source-badge .rt-orig {
+  color: var(--text-muted);
+  margin-left: 6px;
+  font-size: 0.6rem;
+}
+
+/* Header badge for realtime mode active  */
+.rt-mode-indicator {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.7rem;
+  color: #fca5a5;
+  font-family: var(--font-mono);
+  padding: 3px 10px;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  border-radius: var(--radius-full);
+  animation: realtimeTextPulse 2.5s infinite;
+}
+
+.rt-mode-indicator.active {
+  display: inline-flex;
+}
+
 /* ═══════════════════════════════════════════════
    FULL-SCREEN DOCS MODAL
 ═══════════════════════════════════════════════ */

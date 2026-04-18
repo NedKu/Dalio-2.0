@@ -12,6 +12,7 @@ const App = (() => {
     rawLocalData: null,
     usMacroProc: null, // used as reference for cycle engine currently
     usMacroMeta: null,
+    originalMacroProc: null, // snapshot of FRED values for restore
     isRealtime: false,
     realtimeTimer: null,
     charts: {
@@ -102,10 +103,15 @@ const App = (() => {
       state.rawLocalData = data.raw;
       state.usMacroProc = data.usMacroProcessed;
       state.usMacroMeta = data.usMacroMeta;
+      state.originalMacroProc = { ...data.usMacroProcessed }; // Snapshot for FRED restore
       
       _populateSimulator(); // Fill auto-fetched data into input fields
       
-      _setStatus('live', `Data Fresh: ${new Date().toLocaleTimeString()}`);
+      if (data.usMacroProcessed._usingFallback) {
+        _setStatus('stale', `⚠️ Fallback Data (API blocked) — ${new Date().toLocaleTimeString()}`);
+      } else {
+        _setStatus('live', `Data Fresh: ${new Date().toLocaleTimeString()}`);
+      }
       _render();
     } catch(err) {
       console.error(err);
@@ -125,6 +131,8 @@ const App = (() => {
     let displayMacro = state.usMacroProc;
     if (state.isRealtime && countryCode === 'US') {
       displayMacro = RealtimeEngine.getOverrideData(state.usMacroProc);
+      // Sync simulator inputs with live realtime values
+      _syncSimulatorWithRealtime(displayMacro);
     }
 
     const quadrantInfo = MacroEngine.determineQuadrant(displayMacro, state.usMacroMeta);
@@ -158,6 +166,12 @@ const App = (() => {
         _startRealtimeTimer();
     } else {
         _stopRealtimeTimer();
+        // ── Restore original FRED data ──
+        if (state.originalMacroProc) {
+            state.usMacroProc = { ...state.originalMacroProc };
+            _populateSimulator();
+        }
+        _clearRealtimeBadges();
     }
     _render();
   }
@@ -178,13 +192,63 @@ const App = (() => {
 
   function _applyRealtimeStyles(isActive) {
     const panels = document.querySelectorAll('.glass-panel');
-    const simCPI = document.getElementById('sim-inflation');
-    const simDebt = document.getElementById('sim-debtGDP');
-
     panels.forEach(p => p.classList.toggle('realtime-glow', isActive));
     
-    if (simCPI) simCPI.classList.toggle('realtime-pulse', isActive);
-    if (simDebt) simDebt.classList.toggle('realtime-pulse', isActive);
+    // Toggle the LIVE badge in the simulator header
+    const rtBadge = document.getElementById('sim-rt-badge');
+    if (rtBadge) rtBadge.classList.toggle('active', isActive);
+  }
+
+  // ── Realtime ↔ Simulator Sync ──
+
+  /** Source mapping for fields that get realtime overrides */
+  const REALTIME_SOURCES = {
+    inflation: { label: '⚡ Cleveland Fed CPI Nowcast', icon: '🏦' },
+    debtGDP:   { label: '⚡ US Debt Clock 即時模擬',   icon: '💰' }
+  };
+
+  /**
+   * Push realtime override values INTO the simulator input fields,
+   * and attach source-annotation badges below each overridden input.
+   */
+  function _syncSimulatorWithRealtime(realtimeData) {
+    for (const [key, meta] of Object.entries(REALTIME_SOURCES)) {
+      const input = document.getElementById(`sim-${key}`);
+      if (!input || realtimeData[key] == null) continue;
+
+      const decimals = (key === 'debtGDP') ? 1 : 1;
+      input.value = Number(realtimeData[key]).toFixed(decimals);
+      input.readOnly = true;
+
+      const group = input.closest('.sim-group');
+      if (!group) continue;
+      group.classList.add('rt-override');
+
+      // Create or update the source badge
+      let badge = group.querySelector('.rt-source-badge');
+      if (!badge) {
+        badge = document.createElement('div');
+        badge.className = 'rt-source-badge';
+        group.appendChild(badge);
+      }
+
+      const origVal = state.originalMacroProc
+        ? Number(state.originalMacroProc[key]).toFixed(decimals)
+        : '?';
+      badge.innerHTML = `${meta.label} <span class="rt-orig">| FRED 原值: ${origVal}%</span>`;
+    }
+  }
+
+  /**
+   * Remove all realtime badge elements and restore editable state.
+   */
+  function _clearRealtimeBadges() {
+    document.querySelectorAll('.rt-source-badge').forEach(el => el.remove());
+    document.querySelectorAll('.sim-group.rt-override').forEach(group => {
+      group.classList.remove('rt-override');
+      const input = group.querySelector('input');
+      if (input) input.readOnly = false;
+    });
   }
 
   // ── Render Helpers ──
@@ -383,8 +447,9 @@ const App = (() => {
     const dot = el.querySelector('.dot');
     dot.className = 'dot';
     if(type==='fetching') dot.classList.add('dot--pulse', 'dot--stale');
-    if(type==='live') dot.classList.add('dot--live');
-    if(type==='error') dot.classList.add('dot--error');
+    if(type==='live')     dot.classList.add('dot--live');
+    if(type==='error')    dot.classList.add('dot--error');
+    if(type==='stale')    dot.classList.add('dot--stale');
 
     el.querySelector('span:last-child').textContent = msg;
   }

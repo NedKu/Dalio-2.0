@@ -36,13 +36,15 @@
             <button id="btn-mode-realtime" class="mode-btn" title="即時模擬：克里夫蘭聯儲 Nowcast + 債務鐘">⚡ Real-Time</button>
         </div>
         <div id="data-status" class="data-status">
+          <div class="dot"></div>
+          <span>Waiting...</span>
+        </div>
         <div class="select-wrapper">
           <select id="country-select" class="country-select">
             <option value="US">🇺🇸 United States</option>
           </select>
         </div>
-        <button id="btn-docs" class="btn" style="background: rgba(255,255,255,0.1); border: 1px solid var(--border);">📖
-          說明書</button>
+        <button id="btn-docs" class="btn" style="background: rgba(255,255,255,0.1); border: 1px solid var(--border);">📖 說明書</button>
         <button id="btn-refresh" class="btn">🔄 Refresh Data</button>
       </div>
     </header>
@@ -158,7 +160,10 @@
         <section class="glass-panel animate-slide-up delay-1">
           <div class="panel-header" style="margin-bottom:var(--space-sm); padding-bottom:var(--space-sm);">
             <h2 class="panel-title"><span class="panel-icon">🎛️</span> 參數沙盤推演</h2>
-            <span style="font-size:0.8rem;color:var(--text-muted)">What-If Simulator</span>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span class="rt-mode-indicator" id="sim-rt-badge">🔴 LIVE 即時數據覆蓋中</span>
+              <span style="font-size:0.8rem;color:var(--text-muted)">What-If Simulator</span>
+            </div>
           </div>
 
           <div class="simulator-grid">
